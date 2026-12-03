@@ -1,0 +1,35 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "photonest"
+version = "0.1.0"
+description = "PhotoNest · 本地智能相册（单机自用，人脸聚类 / 语义搜索 / 轨迹地图）"
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "MIT" }
+dependencies = ["numpy>=1.24"]
+
+[project.optional-dependencies]
+dev = ["ruff>=0.6"]
+
+[project.scripts]
+photonest = "photonest.cli:main"
+
+[tool.setuptools]
+packages = ["photonest"]
+
+[tool.ruff]
+target-version = "py310"
+line-length = 88
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "W", "B", "UP", "SIM", "RUF"]
+# 本项目面向用户的文案与注释均为中文，全角标点是有意为之，
+# 关闭 ambiguous-unicode 系列规则。
+ignore = ["RUF001", "RUF002", "RUF003"]
+
+[tool.ruff.format]
+quote-style = "double"
+indent-style = "space"

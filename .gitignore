@@ -1,0 +1,23 @@
+# 索引与缓存（含人脸数据/缩略图）绝不入库
+.photonest/
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+build/
+dist/
+.ruff_cache/
+
+# 模型权重（不进仓库）
+models/
+
+# 工具产物
+map.html
+bench_*/
+
+# 环境/密钥（红线）
+.env
+*.key
+*.pem
