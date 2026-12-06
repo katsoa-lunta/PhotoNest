@@ -1,143 +1,173 @@
-# PhotoNest · 本地智能相册
+# PhotoNest
 
-PhotoNest 是**单机自用**的本地工具：在本机照片库上做人脸聚类、语义搜索、
-地点轨迹地图。照片与全部索引都在本机，没有任何东西上传云端。
+**A local-first smart photo album. Face clustering + semantic search, zero photos leave your machine.**
 
-## 隐私承诺（与实现严格一致）
+[English](README.md) · [简体中文](README.zh-CN.md)
 
-- **默认不联网**：核心功能离线可用；测试默认在 socket 层禁止出网，只有显式
-  启用真实模型时才允许首次下载公开权重，照片与查询不上传。
-- **GPS 坐标绝不进日志**：坐标只写入索引文件，日志输出经过脱敏过滤器。
-- **人脸 embedding 是生物特征**：索引与缩略图只保存在库内 `.photonest/` 目录，
-  缩略图缓存位置受控，绝不使用系统临时目录。
-- **删除进回收站**：`trash` 命令把文件移入 `.photonest/trash/`，绝不直接删除。
-- **本地界面只绑定 127.0.0.1**：页面自包含，无外部资源、无追踪脚本。
-- **索引指纹隔离**：人脸模型、CLIP 模型、向量维度任一项变化，旧索引拒绝
-  静默兼容，必须显式 `--rebuild` 处置。
+![Python 3.10+](https://img.shields.io/badge/Python-%3E%3D3.10-3776AB?logo=python&logoColor=white)
+![MIT License](https://img.shields.io/badge/License-MIT-green)
+![Local-first](https://img.shields.io/badge/local--first-offline-6E56CF)
 
-## 安装与运行
+## Part of the Local Privacy Toolbox
+
+| Project | What it does |
+| --- | --- |
+| [ChatScope](https://github.com/katsoa-lunta/ChatScope) | Semantic search for chat exports. |
+| [VoiceTrail](https://github.com/katsoa-lunta/VoiceTrail) | Local voice-message transcription and analysis. |
+| [MineDB](https://github.com/katsoa-lunta/MineDB) | Personal data warehouse with Text2SQL. |
+| [GroupGraph](https://github.com/katsoa-lunta/GroupGraph) | Group-chat social graph analysis. |
+| [**PhotoNest**](https://github.com/katsoa-lunta/PhotoNest) | **This project:** local face clustering and semantic photo search. |
+| [MiniMe](https://github.com/katsoa-lunta/MiniMe) | Fine-tune a digital twin of your texting style. |
+
+## See it in action
+
+![PhotoNest demo: six synthetic face clusters and a local semantic search result](docs/demo.png)
+
+The demo is not a mock-up: it runs PhotoNest's own detector, deterministic clusterer, V-measure implementation, indexer and semantic search over **programmatically generated synthetic fixtures**. The V-measure shown in the image is measured at generation time. No real faces, photographs or GPS coordinates are used.
+
+Reproduce it with `python tools/make_demo_image.py` (Pillow is required only for composing the image).
+
+## Why PhotoNest?
+
+- **Offline by default.** The deterministic `local` face and image/text backends need only NumPy, produce reproducible results and require no model download.
+- **Real models when you want them.** Optional InsightFace ONNX (`buffalo_l`) face detection/recognition and quantized CLIP ONNX (`Xenova/clip-vit-base-patch32`) run locally.
+- **Conservative face clustering.** Complete-linkage clustering would rather split one person than merge two different people. Manual merge and split controls stay in your hands.
+- **Useful local album tools.** Semantic search, a self-contained location map, a loopback-only web UI, incremental indexing, controlled thumbnails and trash-based deletion.
+- **Streamed indexing.** Image features are processed in bounded batches, including large-library scans.
+
+> The `local` backends are deterministic reference/demo implementations designed for the synthetic fixtures and for validating the complete offline pipeline. For real-world photo libraries, install and select the InsightFace and CLIP backends.
+
+## Privacy by design
+
+- **No cloud processing:** photos, face embeddings and search queries stay on your machine. Inference, clustering and indexing are local for both backend families.
+- **Network access is explicit:** core functionality works offline. The test suite blocks sockets by default. Only explicitly enabled real-model setup may download public weights; it never uploads photos or queries.
+- **GPS never enters logs:** coordinates may be stored in the private index, while log output passes through a redaction filter.
+- **Face embeddings are biometric data:** indexes and thumbnails live under the library's `.photonest/` directory, not in an uncontrolled system cache. Do not publish or sync that directory.
+- **Deletion goes to trash:** `photonest trash` moves files into `.photonest/trash/`; it does not permanently delete them.
+- **Loopback-only UI:** the self-contained web interface binds to `127.0.0.1`, with no external assets or trackers.
+- **Index fingerprint gate:** face model, CLIP model and vector dimensions are fingerprinted. Incompatible indexes are rejected instead of being silently mixed; use `--rebuild` deliberately.
+
+See [SECURITY.md](SECURITY.md) for vulnerability reporting.
+
+## Quick start
+
+PhotoNest requires **Python 3.10+**.
 
 ```bash
-python -m venv .venv && . .venv/bin/activate
+python -m venv .venv
+source .venv/bin/activate          # Windows PowerShell: .venv\Scripts\Activate.ps1
 pip install -e ".[dev]"
+
+photonest index /path/to/photos
+photonest search /path/to/photos "ocean"
+photonest faces /path/to/photos list
+photonest web /path/to/photos --port 8787
 ```
 
-最低支持 Python 3.10，默认 `local` 后端纯标准库 + numpy 即可跑全部功能。
-真实模型依赖按需安装：
+Install optional real-model backends only when needed:
 
 ```bash
-pip install -e ".[face]"          # InsightFace
-pip install -e ".[clip]"          # 量化 CLIP
-pip install -e ".[face,clip,dev]" # 全部 + 开发工具
+pip install -e ".[face]"           # InsightFace
+pip install -e ".[clip]"           # Quantized CLIP
+pip install -e ".[face,clip,dev]"  # Everything, including development tools
 ```
 
-> Windows 推荐使用 **Python 3.12** 运行真实模型；Python 3.14 的
-> onnxruntime 原生 DLL 兼容性不属于 v0.2 的支持目标。
+> **Windows:** Python 3.12 is recommended for the ONNX-based backends. Python 3.14 `onnxruntime` native-DLL compatibility is outside the v0.2 support target.
 
-## 命令行
+## Choose and switch backends
 
-```bash
-photonest index <照片库>               # 全量索引（流式，批次大小可调 --batch-size）
-photonest index <照片库> --rebuild    # 显式删除旧索引并重建
-photonest search <照片库> "ocean"     # 语义搜索
-photonest faces <照片库> list         # 查看人物簇
-photonest faces <照片库> merge 1 2    # 合并人物簇（宁拆不并的便宜操作）
-photonest faces <照片库> split 1 3 4  # 从人物 #1 拆出人脸 3、4
-photonest map <照片库> -o map.html    # 地点轨迹地图（自包含 HTML）
-photonest trash <照片库> <相对路径>   # 移入回收站（不直接删除）
-photonest web <照片库> --port 8787    # 本地极简界面（仅 127.0.0.1）
-```
+| Capability | `local` (default) | Optional real backend |
+| --- | --- | --- |
+| Face detection + embedding | Deterministic local detector, 144-dimensional vectors | `insightface`: `buffalo_l`, detector + aligned ArcFace recognition, 512-dimensional vectors |
+| Image/text embedding | Deterministic shared 64-dimensional hashing space | `clip`: quantized CLIP ViT-B/32, 512-dimensional vectors |
+| Network requirement | None | Public model weights may be downloaded on first use |
+| Best for | Offline demos, fixtures, reproducible pipeline checks | Real-world albums and English semantic queries |
 
-## 后端架构：本地确定性实现 + 可选真实模型
+Real-model loading has an explicit environment guard. It refuses to import or download model code/weights until `PHOTONEST_TESTS_ALLOW_MODELS=1` is set.
 
-默认使用**本地确定性后端**（纯 numpy，离线可跑、结果可复现）：
-
-- 人脸检测/embedding：局部方差检测 + 12×12 均值池化 144 维向量。
-  合成 fixture 的身份特征内嵌在像素模板里，同一身份向量相近、不同身份远离。
-- 图文向量：词干哈希进 64 维空间；图像侧从像素确定性提取视觉属性词
-  （主色相/明暗/鲜艳度），经固定场景词典扩展后与文本共享词向量，余弦检索可用。
-
-真实后端（InsightFace ONNX / CLIP ONNX 量化版）是**可选增强路径**，权重不进仓库：
-
-- `insightface`：`buffalo_l` 的 `det_10g.onnx` 检测 + `w600k_r50.onnx`
-  识别，输出检测框、置信度和 512 维 L2 归一化向量。检测与对齐识别一次完成。
-- `clip`：`Xenova/clip-vit-base-patch32` 的量化 vision/text ONNX，输出
-  512 维图文向量；预处理、tokenizer、推理和归一化都在本机完成。
-- 默认模型缓存为 `~/.cache/photonest/models/`（可用
-  `PHOTONEST_MODEL_CACHE` 改路径），不会写入仓库或照片目录。
-- 首次加载才联网下载：InsightFace 必需 ONNX 通过 HuggingFace 镜像
-  `WePrompt/buffalo_l` 获取，已存在官方 GitHub Release 模型包时直接复用；
-  CLIP 来自上述 HuggingFace 仓库。`HF_ENDPOINT` 默认设为
-  `https://hf-mirror.com`，需要官方端点时可在启动前自行覆盖。
-
-### 启用真实后端
-
-真实模型沿用显式环境护栏，未设环境变量时会在导入/下载前拒绝加载。
-PowerShell 示例：
+**PowerShell:**
 
 ```powershell
 $env:PHOTONEST_TESTS_ALLOW_MODELS = "1"
 
-photonest index <照片库> --backend insightface --clip-backend clip
-photonest search <照片库> "a red coat" --backend insightface --clip-backend clip
-photonest web <照片库> --backend insightface --clip-backend clip
+photonest index <library> --backend insightface --clip-backend clip
+photonest search <library> "a red coat" --backend insightface --clip-backend clip
+photonest web <library> --backend insightface --clip-backend clip
 ```
 
-`--backend` / `--clip-backend` 默认均为 `local`。`index`、后续 `search` /
-`web` 必须选择建立该索引时的同一组后端；真实模型名与向量维度进入
-`index_fingerprint`，与 local 索引严格隔离，错用会明确报错，不会混读向量。
-
-**隐私边界不变**：联网只用于下载公开模型；照片像素、face embedding 和查询词
-不因真实后端而上传，推理、聚类和索引都留在本机。公开模型缓存不含照片；
-库内人脸索引仍是敏感生物特征，不应同步到公开仓库。
-
-**中文查询限制**：当前 CLIP 是原生英文 CLIP，英文查询通常更可靠；v0.2 未接入
-多语言 CLIP 变体。中文可分词但语义质量没有保证，建议先用英文描述颜色、
-场景和物体。local 占位后端则保留中英文确定性演示能力。
-
-
-## 索引指纹与格式版本
-
-`index.meta.json` 的 `index_fingerprint` = sha256(人脸模型 + CLIP 模型 + 向量维度)。
-任一项变化必须 bump `INDEX_FORMAT_VERSION` 并处置旧索引（`--rebuild` 或明确报错），
-绝不静默兼容。对应护栏测试在 `tests/test_index_fingerprint.py`。
-
-## 聚类调参哲学
-
-**宁可把同一个人拆成两个簇（手动合并一次点击），也不要把两个人并成一个簇
-（用户得逐张挑出来，且一直在看陌生人脸）。** 因此合并准则用最保守的
-complete-linkage，所有合并/拆分交互服从这条不对称性。
-
-## 性能底线
-
-- 1 万张 CC0 测试照片冷启动全量索引 < 40 分钟（4 核 CPU 基准机）
-- 语义搜索 P95 < 500ms
-- 增量扫描（新增 100 张）< 30 秒
-- 大图库（10 万张级）流式处理：任何时候常驻内存的图片特征不超过一个批次
-
-手动跑基准：`python3 tools/benchmark.py --quick`（小规模自检）或
-`python3 tools/benchmark.py`（全量）。
-
-## 测试
+**Bash:**
 
 ```bash
-python -m unittest discover -s tests -v     # 与 CI 完全一致的跑法
+export PHOTONEST_TESTS_ALLOW_MODELS=1
+photonest index <library> --backend insightface --clip-backend clip
+photonest search <library> "a red coat" --backend insightface --clip-backend clip
+```
+
+Use the **same backend pair** for `index` and every later `search` or `web` invocation. Model names and dimensions are part of `index_fingerprint`, so a local index cannot be silently read as an InsightFace/CLIP index (or vice versa). To change backend families, rebuild explicitly:
+
+```bash
+photonest index <library> --backend insightface --clip-backend clip --rebuild
+```
+
+Public weights are cached under `~/.cache/photonest/models/` by default; set `PHOTONEST_MODEL_CACHE` to relocate them. InsightFace's required ONNX files are fetched through the configured Hugging Face mirror when absent, and an existing official model bundle is reused. CLIP uses `Xenova/clip-vit-base-patch32`. `HF_ENDPOINT` defaults to `https://hf-mirror.com`; override it before launch if you prefer the official endpoint.
+
+The privacy boundary does not change when real models are enabled: network access is for public model distribution only. The current CLIP model is natively English; English queries are recommended. Multilingual CLIP is not included in v0.2.
+
+## CLI tour
+
+```bash
+photonest index <library>                    # Full streamed index; tune with --batch-size
+photonest index <library> --rebuild         # Explicitly discard and rebuild the index
+photonest search <library> "ocean"          # Semantic search
+photonest faces <library> list              # List person clusters
+photonest faces <library> merge 1 2         # Merge two person clusters
+photonest faces <library> split 1 3 4       # Split faces 3 and 4 out of person 1
+photonest map <library> -o map.html         # Self-contained location map
+photonest trash <library> <relative-path>   # Move to library trash, never permanent deletion
+photonest web <library> --port 8787         # Local UI on 127.0.0.1
+```
+
+## Clustering philosophy
+
+**Splitting one person into two clusters is cheap to fix; merging two people into one is expensive and unsettling to fix.** PhotoNest therefore uses conservative complete-linkage: every cross-cluster pair must pass the similarity threshold before a merge. The same asymmetry guides manual merge/split interactions.
+
+## Index format safety
+
+`index.meta.json` stores `index_fingerprint = sha256(face model + CLIP model + vector dimensions)`. A model or dimension change requires an index-format migration or explicit `--rebuild`; silent compatibility is intentionally forbidden. Regression coverage lives in [tests/test_index_fingerprint.py](tests/test_index_fingerprint.py).
+
+## Tests
+
+```bash
+python -m unittest discover -s tests -v
 python -m ruff check .
 python -m ruff format --check .
 ```
 
-测试护栏（`tests/_bootstrap.py`）：默认禁止真实模型下载与网络调用，真实模型
-集成测试默认 skip。仅显式设 `PHOTONEST_TESTS_ALLOW_MODELS=1` 时才放行并执行：
+The default suite is offline: [tests/_bootstrap.py](tests/_bootstrap.py) blocks network calls and real-model loading. The two real-model integration tests are skipped unless explicitly enabled:
 
 ```bash
-# 推荐在 Python 3.12 环境运行；只使用合成图，不读取真实照片库
+# Python 3.12 recommended; uses synthetic images only.
 PHOTONEST_TESTS_ALLOW_MODELS=1 python -m unittest discover -s tests -p test_real_models.py -v
 ```
 
-测试素材全部合成：`tools/make_fixture_faces.py` 与 `tools/make_fixture_photos.py`
-程序生成，身份可复现，来源登记在 `LICENSES.md`。**仓库中不出现任何真实照片、
-真实人脸、真实 GPS 坐标。**
+All test media are generated by [tools/make_fixture_faces.py](tools/make_fixture_faces.py) and [tools/make_fixture_photos.py](tools/make_fixture_photos.py). Their provenance and CC0 status are recorded in [LICENSES.md](LICENSES.md). **The repository contains no real photographs, real faces or real GPS coordinates.**
 
-## 安全
+## Benchmarks
 
-漏洞请走私密通道，不要开公开 issue —— 见 [SECURITY.md](SECURITY.md)。
+Performance targets for v0.2:
+
+- Cold full index of 10,000 CC0 test photos in under 40 minutes on the four-core CPU reference machine.
+- Semantic-search P95 under 500 ms.
+- Incremental scan of 100 new photos in under 30 seconds.
+- Bounded streaming for 100,000-photo-scale libraries: no more than one batch of decoded image features is resident at once.
+
+Run the small self-check or the full benchmark:
+
+```bash
+python tools/benchmark.py --quick
+python tools/benchmark.py
+```
+
+## License
+
+Code is released under the [MIT License](LICENSE). Synthetic fixture and demo-asset provenance is documented separately in [LICENSES.md](LICENSES.md).
