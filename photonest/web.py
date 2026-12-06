@@ -17,7 +17,7 @@ from .search import search
 BIND_HOST = "127.0.0.1"  # 红线：仅回环地址
 
 
-def make_handler(library: Path):
+def make_handler(library: Path, face_backend=None, clip_backend=None):
     class PhotoNestHandler(http.server.BaseHTTPRequestHandler):
         def log_message(self, format, *args):
             # 访问日志静默：URL 里可能带查询词，不落日志更稳妥。
@@ -57,7 +57,17 @@ def make_handler(library: Path):
             from urllib.parse import parse_qs, urlparse
 
             query = parse_qs(urlparse(self.path).query).get("q", [""])[0]
-            results = search(library, query, k=10) if query else []
+            results = (
+                search(
+                    library,
+                    query,
+                    k=10,
+                    face_backend=face_backend,
+                    clip_backend=clip_backend,
+                )
+                if query
+                else []
+            )
             items = "\n".join(
                 f"<li>{score:.3f} ｜ {html.escape(rec['path'])}</li>"
                 for score, rec in results
@@ -102,17 +112,31 @@ def _page(title: str, body: str) -> str:
     )
 
 
-def create_server(library: str | Path, port: int = 8787) -> http.server.HTTPServer:
+def create_server(
+    library: str | Path,
+    port: int = 8787,
+    face_backend=None,
+    clip_backend=None,
+) -> http.server.HTTPServer:
     """创建服务实例（仅绑定 127.0.0.1），交由调用方决定何时 serve。"""
+    face = face_backend or _default_face()
+    clip = clip_backend or _default_clip()
     store = IndexStore(library)
-    store.load_meta(compute_fingerprint(_default_face(), _default_clip()))
-    handler = make_handler(Path(library))
+    store.load_meta(compute_fingerprint(face, clip))
+    handler = make_handler(Path(library), face_backend=face, clip_backend=clip)
     server = http.server.HTTPServer((BIND_HOST, port), handler)
     return server
 
 
-def run_web(library: str | Path, port: int = 8787) -> None:
-    server = create_server(library, port)
+def run_web(
+    library: str | Path,
+    port: int = 8787,
+    face_backend=None,
+    clip_backend=None,
+) -> None:
+    server = create_server(
+        library, port, face_backend=face_backend, clip_backend=clip_backend
+    )
     host, actual_port = server.server_address
     print(f"本地界面已启动：http://{host}:{actual_port} （仅本机可访问）")
     try:

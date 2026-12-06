@@ -9,6 +9,12 @@ import argparse
 import sys
 from pathlib import Path
 
+from .backends import (
+    CLIP_BACKENDS,
+    FACE_BACKENDS,
+    make_clip_backend,
+    make_face_backend,
+)
 from .cluster import merge_persons, split_person
 from .errors import PhotoNestError
 from .index import IndexStore, remove_photo_files
@@ -16,6 +22,21 @@ from .map import render_map
 from .scanner import Indexer
 from .search import search
 from .trash import move_to_trash
+
+
+def _add_backend_arguments(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument(
+        "--backend",
+        choices=FACE_BACKENDS,
+        default="local",
+        help="人脸后端：local 离线确定性 / insightface 真实 ONNX（默认 local）",
+    )
+    parser.add_argument(
+        "--clip-backend",
+        choices=CLIP_BACKENDS,
+        default="local",
+        help="图文后端：local 离线确定性 / clip 真实量化 ONNX（默认 local）",
+    )
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -29,11 +50,13 @@ def build_parser() -> argparse.ArgumentParser:
     p_index.add_argument("library", help="照片库目录")
     p_index.add_argument("--rebuild", action="store_true", help="删除旧索引后重建")
     p_index.add_argument("--batch-size", type=int, default=32, help="流式处理批次大小")
+    _add_backend_arguments(p_index)
 
-    p_search = sub.add_parser("search", help="语义搜索（本地确定性向量检索）")
+    p_search = sub.add_parser("search", help="语义搜索（本地确定性或真实 CLIP 向量）")
     p_search.add_argument("library")
     p_search.add_argument("query")
     p_search.add_argument("-k", type=int, default=5, help="返回结果条数")
+    _add_backend_arguments(p_search)
 
     p_faces = sub.add_parser("faces", help="人脸聚类结果查看与合并/拆分")
     p_faces.add_argument("library")
@@ -53,12 +76,18 @@ def build_parser() -> argparse.ArgumentParser:
     p_web = sub.add_parser("web", help="启动本地极简界面（仅 127.0.0.1）")
     p_web.add_argument("library")
     p_web.add_argument("--port", type=int, default=8787)
+    _add_backend_arguments(p_web)
 
     return parser
 
 
 def cmd_index(args) -> int:
-    indexer = Indexer(args.library, batch_size=args.batch_size)
+    indexer = Indexer(
+        args.library,
+        face_backend=make_face_backend(args.backend),
+        clip_backend=make_clip_backend(args.clip_backend),
+        batch_size=args.batch_size,
+    )
     try:
         stats = indexer.full_index(rebuild=args.rebuild)
     except PhotoNestError as e:
@@ -70,7 +99,13 @@ def cmd_index(args) -> int:
 
 def cmd_search(args) -> int:
     try:
-        results = search(args.library, args.query, k=args.k)
+        results = search(
+            args.library,
+            args.query,
+            k=args.k,
+            face_backend=make_face_backend(args.backend),
+            clip_backend=make_clip_backend(args.clip_backend),
+        )
     except PhotoNestError as e:
         print(f"搜索失败：{e}", file=sys.stderr)
         return 2
@@ -139,7 +174,12 @@ def cmd_web(args) -> int:
     from .web import run_web
 
     try:
-        run_web(args.library, args.port)
+        run_web(
+            args.library,
+            args.port,
+            face_backend=make_face_backend(args.backend),
+            clip_backend=make_clip_backend(args.clip_backend),
+        )
     except PhotoNestError as e:
         print(f"启动失败：{e}", file=sys.stderr)
         return 2

@@ -105,10 +105,18 @@ class Indexer:
             image_vec = self.clip_backend.embed_image(rgb)
             face_records: list[dict] = []
             face_vecs: list[np.ndarray] = []
-            for box in self.face_backend.detect(gray):
-                vec = self.face_backend.embed(gray, box[:4])
-                face_records.append({"photo": record["path"], "box": list(box[:4])})
-                face_vecs.append(vec)
+            if hasattr(self.face_backend, "detect_and_embed"):
+                # InsightFace 的识别向量依赖检测时产生的五点 landmarks；
+                # 检测+对齐+识别一次完成，不能先丢成外接框再裁切。
+                detections = self.face_backend.detect_and_embed(rgb)
+                for box, vec in detections:
+                    face_records.append({"photo": record["path"], "box": list(box[:4])})
+                    face_vecs.append(vec)
+            else:
+                for box in self.face_backend.detect(gray):
+                    vec = self.face_backend.embed(gray, box[:4])
+                    face_records.append({"photo": record["path"], "box": list(box[:4])})
+                    face_vecs.append(vec)
             thumb = thumbs.write_thumb(
                 self.library / INDEX_DIR_NAME, record["path"], rgb
             )

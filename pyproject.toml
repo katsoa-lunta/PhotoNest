@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "photonest"
-version = "0.1.0"
+version = "0.2.0"
 description = "PhotoNest · 本地智能相册（单机自用，人脸聚类 / 语义搜索 / 轨迹地图）"
 readme = "README.md"
 requires-python = ">=3.10"
@@ -13,6 +13,17 @@ dependencies = ["numpy>=1.24"]
 
 [project.optional-dependencies]
 dev = ["ruff>=0.6"]
+face = [
+    "insightface>=0.7.3",
+    "onnxruntime>=1.17",
+    "opencv-python-headless>=4.8",
+    "huggingface_hub>=0.23",
+]
+clip = [
+    "onnxruntime>=1.17",
+    "huggingface_hub>=0.23",
+    "tokenizers>=0.19",
+]
 
 [project.scripts]
 photonest = "photonest.cli:main"

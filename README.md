@@ -5,7 +5,8 @@ PhotoNest 是**单机自用**的本地工具：在本机照片库上做人脸聚
 
 ## 隐私承诺（与实现严格一致）
 
-- **不联网**：核心功能离线可用；测试护栏在 socket 层禁止一切出网连接。
+- **默认不联网**：核心功能离线可用；测试默认在 socket 层禁止出网，只有显式
+  启用真实模型时才允许首次下载公开权重，照片与查询不上传。
 - **GPS 坐标绝不进日志**：坐标只写入索引文件，日志输出经过脱敏过滤器。
 - **人脸 embedding 是生物特征**：索引与缩略图只保存在库内 `.photonest/` 目录，
   缩略图缓存位置受控，绝不使用系统临时目录。
@@ -21,7 +22,17 @@ python -m venv .venv && . .venv/bin/activate
 pip install -e ".[dev]"
 ```
 
-最低支持 Python 3.10，纯标准库 + numpy 即可跑全部功能。
+最低支持 Python 3.10，默认 `local` 后端纯标准库 + numpy 即可跑全部功能。
+真实模型依赖按需安装：
+
+```bash
+pip install -e ".[face]"          # InsightFace
+pip install -e ".[clip]"          # 量化 CLIP
+pip install -e ".[face,clip,dev]" # 全部 + 开发工具
+```
+
+> Windows 推荐使用 **Python 3.12** 运行真实模型；Python 3.14 的
+> onnxruntime 原生 DLL 兼容性不属于 v0.2 的支持目标。
 
 ## 命令行
 
@@ -46,10 +57,44 @@ photonest web <照片库> --port 8787    # 本地极简界面（仅 127.0.0.1）
 - 图文向量：词干哈希进 64 维空间；图像侧从像素确定性提取视觉属性词
   （主色相/明暗/鲜艳度），经固定场景词典扩展后与文本共享词向量，余弦检索可用。
 
-真实后端（InsightFace ONNX / CLIP ONNX 量化版）是**可选增强路径**：
-接口与文档保留，权重不进仓库，默认不启用。启用时模型权重下载到
-`~/.cache/photonest/models/`，任何启用动作都会改变索引指纹，触发索引重建。
-测试环境设 `PHOTONEST_TESTS_ALLOW_MODELS=1` 才会放行真实模型路径。
+真实后端（InsightFace ONNX / CLIP ONNX 量化版）是**可选增强路径**，权重不进仓库：
+
+- `insightface`：`buffalo_l` 的 `det_10g.onnx` 检测 + `w600k_r50.onnx`
+  识别，输出检测框、置信度和 512 维 L2 归一化向量。检测与对齐识别一次完成。
+- `clip`：`Xenova/clip-vit-base-patch32` 的量化 vision/text ONNX，输出
+  512 维图文向量；预处理、tokenizer、推理和归一化都在本机完成。
+- 默认模型缓存为 `~/.cache/photonest/models/`（可用
+  `PHOTONEST_MODEL_CACHE` 改路径），不会写入仓库或照片目录。
+- 首次加载才联网下载：InsightFace 必需 ONNX 通过 HuggingFace 镜像
+  `WePrompt/buffalo_l` 获取，已存在官方 GitHub Release 模型包时直接复用；
+  CLIP 来自上述 HuggingFace 仓库。`HF_ENDPOINT` 默认设为
+  `https://hf-mirror.com`，需要官方端点时可在启动前自行覆盖。
+
+### 启用真实后端
+
+真实模型沿用显式环境护栏，未设环境变量时会在导入/下载前拒绝加载。
+PowerShell 示例：
+
+```powershell
+$env:PHOTONEST_TESTS_ALLOW_MODELS = "1"
+
+photonest index <照片库> --backend insightface --clip-backend clip
+photonest search <照片库> "a red coat" --backend insightface --clip-backend clip
+photonest web <照片库> --backend insightface --clip-backend clip
+```
+
+`--backend` / `--clip-backend` 默认均为 `local`。`index`、后续 `search` /
+`web` 必须选择建立该索引时的同一组后端；真实模型名与向量维度进入
+`index_fingerprint`，与 local 索引严格隔离，错用会明确报错，不会混读向量。
+
+**隐私边界不变**：联网只用于下载公开模型；照片像素、face embedding 和查询词
+不因真实后端而上传，推理、聚类和索引都留在本机。公开模型缓存不含照片；
+库内人脸索引仍是敏感生物特征，不应同步到公开仓库。
+
+**中文查询限制**：当前 CLIP 是原生英文 CLIP，英文查询通常更可靠；v0.2 未接入
+多语言 CLIP 变体。中文可分词但语义质量没有保证，建议先用英文描述颜色、
+场景和物体。local 占位后端则保留中英文确定性演示能力。
+
 
 ## 索引指纹与格式版本
 
@@ -81,8 +126,13 @@ python -m ruff check .
 python -m ruff format --check .
 ```
 
-测试护栏（`tests/_bootstrap.py`）：默认无条件禁止真实模型下载与网络调用；
-确需真实模型时显式设 `PHOTONEST_TESTS_ALLOW_MODELS=1`。
+测试护栏（`tests/_bootstrap.py`）：默认禁止真实模型下载与网络调用，真实模型
+集成测试默认 skip。仅显式设 `PHOTONEST_TESTS_ALLOW_MODELS=1` 时才放行并执行：
+
+```bash
+# 推荐在 Python 3.12 环境运行；只使用合成图，不读取真实照片库
+PHOTONEST_TESTS_ALLOW_MODELS=1 python -m unittest discover -s tests -p test_real_models.py -v
+```
 
 测试素材全部合成：`tools/make_fixture_faces.py` 与 `tools/make_fixture_photos.py`
 程序生成，身份可复现，来源登记在 `LICENSES.md`。**仓库中不出现任何真实照片、

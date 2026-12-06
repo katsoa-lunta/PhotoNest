@@ -7,8 +7,10 @@
 重复 import 幂等。
 """
 
+import os
 import socket
 
 from photonest.privacy import deny_socket
 
-deny_socket(socket)
+if os.environ.get("PHOTONEST_TESTS_ALLOW_MODELS") != "1":
+    deny_socket(socket)

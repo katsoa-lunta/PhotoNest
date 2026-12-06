@@ -31,16 +31,19 @@ class TestClusterQuality(unittest.TestCase):
         cls.paths = sorted(FIXTURE_DIR.glob("face_id*.png"))
 
     def test_fixture_determinism(self):
-        """fixture 生成是确定性的：重新生成一次，字节级一致。"""
+        """跨 Python 版本比较解码像素，避免 zlib 压缩字节流实现差异。"""
         import tempfile
+
+        from photonest.pngio import read_png
 
         with tempfile.TemporaryDirectory() as tmp:
             regenerate = generate_faces(Path(tmp), IDENTITIES, PER_IDENTITY)
             for a, b in zip(self.paths, regenerate, strict=True):
-                self.assertEqual(
-                    a.read_bytes(),
-                    b.read_bytes(),
-                    f"fixture 不可复现: {a.name}",
+                original, _ = read_png(a)
+                regenerated, _ = read_png(b)
+                self.assertTrue(
+                    np.array_equal(original, regenerated),
+                    f"fixture 像素不可复现: {a.name}",
                 )
 
     def test_face_detection(self):

@@ -13,7 +13,12 @@ from pathlib import Path
 import _bootstrap  # noqa: F401
 
 from photonest import INDEX_FORMAT_VERSION
-from photonest.backends import LocalClipBackend, LocalFaceBackend
+from photonest.backends import (
+    InsightFaceBackend,
+    LocalClipBackend,
+    LocalFaceBackend,
+    OnnxClipBackend,
+)
 from photonest.errors import IndexFingerprintError, IndexFormatError
 from photonest.fixtures import generate_photos
 from photonest.index import IndexStore, compute_fingerprint
@@ -53,6 +58,29 @@ class TestIndexFingerprint(unittest.TestCase):
             compute_fingerprint(face, clip),
             compute_fingerprint(_AlteredFaceBackend(), clip),
         )
+
+    def test_real_backend_names_and_dims_change_fingerprint(self):
+        local_face = LocalFaceBackend()
+        local_clip = LocalClipBackend()
+        real_face = InsightFaceBackend()
+        real_clip = OnnxClipBackend()
+        local_fp = compute_fingerprint(local_face, local_clip)
+        self.assertNotEqual(local_fp, compute_fingerprint(real_face, local_clip))
+        self.assertNotEqual(local_fp, compute_fingerprint(local_face, real_clip))
+        self.assertNotEqual(local_fp, compute_fingerprint(real_face, real_clip))
+        self.assertNotEqual(
+            compute_fingerprint(real_face, real_clip),
+            compute_fingerprint(InsightFaceBackend("buffalo_s"), real_clip),
+        )
+        self.assertIn("buffalo_l", real_face.name)
+        self.assertIn(real_clip.model_id, real_clip.name)
+        self.assertEqual(real_face.dim, 512)
+        self.assertEqual(real_clip.dim, 512)
+
+    def test_real_backends_refuse_local_index(self):
+        fingerprint = compute_fingerprint(InsightFaceBackend(), OnnxClipBackend())
+        with self.assertRaises(IndexFingerprintError):
+            IndexStore(self.tmp).load_meta(fingerprint)
 
     def test_altered_backend_refuses_old_index(self):
         """指纹不符 → 明确报错，绝不静默读旧向量。"""
